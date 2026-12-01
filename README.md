@@ -5,10 +5,10 @@ Deep Reinforcement Learning, Lab Assignment 1 (Prayogshala). Group number **G = 
 | Team member | Role |
 |---|---|
 | Gurpreet Singh Sodhi | Member |
-| Damjot Singh | Member |
+| Damanjot Singh | Member |
 | Prabhjot Singh | Member |
 | Akhil Sharma | Member |
-| Hardeep Singh Dhloria | Member |
+| Hardeep Singh Dhaloria | Member |
 
 ## Contents
 
