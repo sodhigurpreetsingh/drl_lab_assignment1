@@ -1,0 +1,8 @@
+.venv/
+data/*.csv
+*.csv.zip
+.DS_Store
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+DRL_Lab_Assignment_1_Prayogshala.pdf

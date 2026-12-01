@@ -1,0 +1,22 @@
+product,metric,VI,PI
+EVGA Classified,Bellman update sweeps,13.0,34.0
+EVGA Classified,"Execution time (ms, median)",1.0175414790865034,1.90629149437882
+EVGA Classified,State-action backups,28080.0,16272.0
+EVGA Classified,Optimal initial-state value,-380585.95905600005,-380585.95905600005
+EVGA Classified,Mean total cost,376646.0953,376646.0953
+EVGA Classified,Mean unmet demand,301.8,301.8
+EVGA Classified,Demand fulfilment %,77.16749886518384,77.16749886518384
+ATI FirePro S9050,Bellman update sweeps,13.0,32.0
+ATI FirePro S9050,"Execution time (ms, median)",1.3760625006398186,1.8742704996839166
+ATI FirePro S9050,State-action backups,33540.0,17724.0
+ATI FirePro S9050,Optimal initial-state value,-2376741.9736704,-2376741.9736704
+ATI FirePro S9050,Mean total cost,2346343.2496,2346343.2496
+ATI FirePro S9050,Mean unmet demand,407.7,407.7
+ATI FirePro S9050,Demand fulfilment %,73.6576855979841,73.6576855979841
+Intel Core i7-3930K,Bellman update sweeps,13.0,28.0
+Intel Core i7-3930K,"Execution time (ms, median)",0.23674999829381704,0.8936039957916364
+Intel Core i7-3930K,State-action backups,5304.0,4584.0
+Intel Core i7-3930K,Optimal initial-state value,-407506.9319999999,-407506.9319999999
+Intel Core i7-3930K,Mean total cost,403333.05460000003,403333.05460000003
+Intel Core i7-3930K,Mean unmet demand,215.9,215.9
+Intel Core i7-3930K,Demand fulfilment %,63.76908877328411,63.76908877328411
