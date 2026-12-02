@@ -237,6 +237,8 @@ for p, cfg in configs.items():
 # * **Action** `x`: order quantity, a multiple of Δ with `0 ≤ x ≤ min(Xmax, C − a)`. The order arrives immediately.
 # * **Transition**: demand `w` is drawn from the month's low/normal/high distribution. Then `y = a + x − w`,
 #   leftover `I = max(0, y)`, lost sales `U = max(0, −y)`, and the next state is `(i + 1, I)`.
+#   Outcomes that reach the same next state are combined by summing their probabilities and taking
+#   probability-weighted expected rewards and costs.
 # * **Reward**: `R = −(c_i x + h_i I + p_i U)`, with γ = 1 over the 12-month horizon and no salvage value.
 #
 # The agent knows the demand distribution of every month but not the realised demand when it orders. It is a finite
@@ -282,10 +284,34 @@ class InventoryEnv:
                 "fulfilled": min(w, a + action), "unmet": unmet, "done": month + 1 > self.cfg.horizon}
 
     def model(self, state, action):
-        """All possible transitions: list of (probability, outcome dict). Outcome-specific rewards are kept."""
+        """Return transitions grouped by next state, with conditional expected rewards and costs."""
         if action not in self.get_valid_actions(state):
             raise ValueError(f"Infeasible action {action} in state {state}")
-        return [(prob, self.outcome(state, action, w)) for w, prob in self.cfg.demand_outcomes[state[0] - 1]]
+        merged = {}
+        weighted_fields = ("demand", "reward", "purchase", "holding", "shortage", "fulfilled", "unmet")
+        for w, prob in self.cfg.demand_outcomes[state[0] - 1]:
+            outcome = self.outcome(state, action, w)
+            next_state = outcome["next_state"]
+            if next_state not in merged:
+                merged[next_state] = {
+                    "probability": 0.0,
+                    "outcome": {key: 0.0 for key in weighted_fields},
+                    "next_state": next_state,
+                    "done": outcome["done"],
+                }
+            transition = merged[next_state]
+            transition["probability"] += prob
+            for key in weighted_fields:
+                transition["outcome"][key] += prob * outcome[key]
+
+        transitions = []
+        for transition in merged.values():
+            probability = transition["probability"]
+            outcome = {key: value / probability for key, value in transition["outcome"].items()}
+            outcome["next_state"] = transition["next_state"]
+            outcome["done"] = transition["done"]
+            transitions.append((probability, outcome))
+        return transitions
 
     def step(self, action, demand=None):
         """Advance one month. `demand` can be passed in to replay a fixed trajectory."""
@@ -318,8 +344,9 @@ class InventoryEnv:
 # is lost, so cost = p·w for each outcome.
 #
 # **Example 3 – merging identical outcomes and the capacity limit.** With d = 10 and Δ = 10, both 8 and 12 round
-# to 10, so the three scenarios collapse to one outcome with probability 1.0. Also, at a = C the only feasible
-# order is 0.
+# to 10, so the three scenarios collapse to one demand outcome with probability 1.0. Distinct demands can also
+# lead to the same next state when inventory is exhausted; the model combines those transitions. At a = C the
+# only feasible order is 0.
 
 # %%
 def expected_reward(env, state, action):
@@ -343,9 +370,13 @@ cfg0 = configs[selected[0]]
 env2 = InventoryEnv(cfg0)
 hand2 = -sum(prob * cfg0.shortage_cost[0] * w for w, prob in cfg0.demand_outcomes[0])
 er2 = expected_reward(env2, (1, 0), 0)
+transitions2 = env2.model((1, 0), 0)
 print(f"Example 2 ({cfg0.name}): outcomes {cfg0.demand_outcomes[0]}, p = {cfg0.shortage_cost[0]:.2f}"
       f" -> hand {hand2:,.2f}, model {er2:,.2f}")
 assert abs(er2 - hand2) < 1e-6
+assert len(transitions2) == 1 and transitions2[0][0] == 1.0
+print("Example 2 merged transitions:", len(transitions2), "| probability:", transitions2[0][0],
+      "| conditional expected reward:", f"{transitions2[0][1]['reward']:,.2f}")
 
 # Example 3
 print("Example 3 outcomes for d = 10, Δ = 10:", demand_distribution(10, 10))
@@ -453,7 +484,7 @@ def policy_iteration(model, theta=THETA, verbose=False):
     T, S, A = model.feasible.shape
     policy_idx = np.zeros((T, S), dtype=int)      # x = 0
     V = np.zeros((T + 1, S))
-    eval_sweeps, improvements, sweep_log = 0, 0, []
+    eval_sweeps, improvements, sweep_log, eval_history = 0, 0, [], []
     t0 = time.perf_counter()
     while True:
         # Policy evaluation
@@ -463,6 +494,7 @@ def policy_iteration(model, theta=THETA, verbose=False):
             V_new[:T] = model.policy_values(V, policy_idx)
             change = np.abs(V_new - V).max()
             V, n = V_new, n + 1
+            eval_history.append(change)
             if change < theta:
                 break
         eval_sweeps += n
@@ -478,7 +510,7 @@ def policy_iteration(model, theta=THETA, verbose=False):
             break
     runtime = time.perf_counter() - t0
     return {"V": V, "policy": model.actions[policy_idx], "improvements": improvements, "eval_sweeps": eval_sweeps,
-            "runtime": runtime, "log": sweep_log,
+            "runtime": runtime, "log": sweep_log, "eval_history": eval_history,
             "backups": eval_sweeps * T * S + improvements * model.n_state_actions}
 
 # %%
@@ -498,6 +530,30 @@ for p in selected:
     max_v_diff = np.abs(vi[p]["V"] - pi[p]["V"]).max()
     print(f"  V*(1, {configs[p].initial_inventory}): VI = {vi[p]['V'][0, s0]:,.2f}, PI = {pi[p]['V'][0, s0]:,.2f}; "
           f"max |V_VI − V_PI| = {max_v_diff:.2e}; identical policies: {same_policy}")
+
+# %% [markdown]
+# ### VI and PI convergence
+# The plot shows the maximum value change on each synchronous sweep. PI's evaluation trace contains consecutive
+# evaluation sweeps across its policy-improvement steps; the dashed line marks the stopping tolerance.
+
+# %%
+fig, axes = plt.subplots(1, len(selected), figsize=(5 * len(selected), 4), squeeze=False)
+for ax, product in zip(axes[0], selected):
+    vi_changes = np.asarray(vi[product]["history"])
+    pi_changes = np.asarray(pi[product]["eval_history"])
+    plot_floor = THETA / 100
+    ax.semilogy(np.arange(1, len(vi_changes) + 1), np.maximum(vi_changes, plot_floor),
+                marker="o", label="Value Iteration")
+    ax.semilogy(np.arange(1, len(pi_changes) + 1), np.maximum(pi_changes, plot_floor),
+                marker="s", label="Policy Iteration evaluation")
+    ax.axhline(THETA, color="black", linestyle="--", linewidth=1, label="θ = 0.001")
+    ax.set(title=product, xlabel="Synchronous sweep", ylabel="Maximum value change")
+    ax.grid(alpha=0.3, which="both")
+    ax.legend(fontsize=8)
+fig.suptitle("Dynamic programming convergence by product")
+fig.tight_layout()
+plt.savefig(FIG_DIR / "convergence_dp.png", dpi=130)
+plt.show()
 
 # %% [markdown]
 # ### Optimal value function and ordering policy
@@ -568,10 +624,18 @@ def simulate(env, policy, paths):
         tot["total"] = tot["purchase"] + tot["holding"] + tot["shortage"]
         rows.append(tot)
     df = pd.DataFrame(rows)
-    fulfil = 100 * df["fulfilled"].sum() / df["demand"].sum() if df["demand"].sum() > 0 else float("nan")
+    fulfil = 100 * df["fulfilled"].sum() / df["demand"].sum() if df["demand"].sum() > 0 else "N/A"
     return {"mean purchasing cost": df["purchase"].mean(), "mean holding cost": df["holding"].mean(),
             "mean shortage cost": df["shortage"].mean(), "mean total cost": df["total"].mean(),
             "mean unmet demand": df["unmet"].mean(), "demand fulfilment %": fulfil}, df
+
+
+zero_demand_paths = np.zeros((1, configs[selected[0]].horizon), dtype=int)
+zero_demand_fulfilment = simulate(
+    envs[selected[0]], vi[selected[0]]["policy"], zero_demand_paths
+)[0]["demand fulfilment %"]
+assert zero_demand_fulfilment == "N/A"
+print("Zero-demand fulfilment:", zero_demand_fulfilment)
 
 
 paths, sim = {}, {}
@@ -581,7 +645,7 @@ for p in selected:
               "PI": simulate(envs[p], pi[p]["policy"], paths[p])}
     print(f"\n{p}: first 3 demand paths\n{paths[p][:3]}")
     table = pd.DataFrame({alg: res[0] for alg, res in sim[p].items()})
-    display(table.style.format("{:,.2f}"))
+    display(table.style.format(lambda value: "N/A" if value == "N/A" else f"{value:,.2f}"))
 
 # %%
 # Typical trajectory under the optimal policy (first simulated path) to make the ordering pattern concrete.

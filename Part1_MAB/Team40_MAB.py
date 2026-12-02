@@ -468,9 +468,9 @@ plt.show()
 #   arms with a large count gap.
 # * **ε-greedy** regret grows roughly linearly with ε: about 555, 2,491 and 4,955 for ε = 0.01, 0.05 and 0.10. Once
 #   arm 2 is found, every random pull is wasted, so the regret is roughly 54 (initial pulls) + ε × 50,000 × 0.98.
-# * **UCB with c = 2** has the most regret among the learning strategies (2,223). With c = 2 the bonus stays large
-#   for a long time, so it keeps re-checking every arm for the first few thousand rounds. You can see this in the
-#   log-scale plot: its regret curve only flattens after about 10,000 rounds.
+# * **UCB with c = 2** has more regret (2,223) than the other UCB setting, but less than ε-greedy with ε = 0.10.
+#   Its bonus stays large for a long time, so it keeps re-checking every arm for the first few thousand rounds.
+#   You can see this in the log-scale plot: its regret curve only flattens after about 10,000 rounds.
 # * **Random** is the baseline. It finds about 1,150 frauds, which matches 50,000 × the average arm µ (0.023), and its
 #   regret grows linearly.
 #
